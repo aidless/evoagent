@@ -50,6 +50,7 @@ jobs:
           set -euo pipefail
           python -m pip install --upgrade pip
           pip install -e .
+          pip install pytest
 
       - name: Purge every bytecode cache in the tree
         # 缓存陷阱不是 boilerplate, 见下面 mutated 步骤的长注释。
