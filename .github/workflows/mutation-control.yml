@@ -5,7 +5,7 @@ name: mutation-control
 # 如果 audit.yml 的 unittest 步骤被改成吞错误版, 本 job 必须变红。
 #
 # 真门 = "Run self-evolution test suite" (audit.yml:30-33):
-#     PYTHONPATH=src python -m unittest discover -s tests
+#     PYTHONPATH=src:${{ github.workspace }}/eval-meta python -m unittest discover -s tests
 # 不用 compileall 当门: 本变异是语义变异(仍可编译), compileall 天然抓不到,
 # 所以本 job 证明的是测试套件有牙, 而不是编译器有牙。
 #
@@ -32,6 +32,12 @@ jobs:
         with:
           python-version: "3.12"
 
+      # Campaign tests import eval_meta.trust from a sibling checkout; see checks.yml.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: aidless/eval-meta
+          path: eval-meta
+          ref: 7ac680bae7e413b734debd4d3a7914365cba694d
       - name: Install the package under test
         # Required, and its absence is exactly what this job caught on its first
         # run. audit.yml installs `pip install -e .` before its test step, so the
@@ -56,7 +62,7 @@ jobs:
       - name: Fail-closed baseline — assert the real gate is green before mutating
         # 变异结果只有在干净树基线通过时才有意义。基线红了立刻退出。
         env:
-          PYTHONPATH: src
+          PYTHONPATH: src:${{ github.workspace }}/eval-meta
         run: |
           set -euo pipefail
           set +e
@@ -103,7 +109,7 @@ jobs:
         # (静默漏过); 同一变异 + 先 purge => rc=1 (被抓到)。
         # 所以注入之后必须清缓存, 再跑门。
         env:
-          PYTHONPATH: src
+          PYTHONPATH: src:${{ github.workspace }}/eval-meta
         run: |
           set -euo pipefail
           find . -type d -name __pycache__ -prune -exec rm -rf {} + 2>/dev/null || true
@@ -130,7 +136,7 @@ jobs:
         # 做法: 在注入态下跑 `cmd || true`, 拿到 rc=0, 再喂给同一个断言,
         # 断言必须以非零退出。若这个 step 反而绿了, 说明 mutation-control 自己没牙。
         env:
-          PYTHONPATH: src
+          PYTHONPATH: src:${{ github.workspace }}/eval-meta
         run: |
           set -euo pipefail
 
@@ -173,7 +179,7 @@ jobs:
           fi
 
           set +e
-          PYTHONPATH=src python -m unittest discover -s tests
+          PYTHONPATH=src:${{ github.workspace }}/eval-meta python -m unittest discover -s tests
           rc=$?
           set -e
           if [ "$rc" -ne 0 ]; then

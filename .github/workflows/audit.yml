@@ -11,6 +11,12 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
           python-version: "3.12"
+      # Campaign tests import eval_meta.trust from a sibling checkout; see checks.yml.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: aidless/eval-meta
+          path: eval-meta
+          ref: 7ac680bae7e413b734debd4d3a7914365cba694d
       - name: Install project and test dependencies
         # Read the dependency list from pyproject.toml instead of repeating it here --
         # the hand-maintained copy had drifted and omitted `requests`, which two
@@ -18,7 +24,7 @@ jobs:
         run: pip install -e .
       - name: Reject private keys in trust store
         env:
-          PYTHONPATH: src
+          PYTHONPATH: src:${{ github.workspace }}/eval-meta
         run: |
           python - <<'PY'
           from pathlib import Path
@@ -31,7 +37,7 @@ jobs:
         run: python -m compileall -q src
       - name: Run self-evolution test suite
         env:
-          PYTHONPATH: src
+          PYTHONPATH: src:${{ github.workspace }}/eval-meta
         run: python -m unittest discover -s tests
       - name: Verify signed active bundle and current file integrity
         # `.evo/` holds local evolution state, private evidence and the signing
@@ -41,7 +47,7 @@ jobs:
         # Run it only when the operator has deliberately published evidence.
         if: hashFiles('.evo/workflow-bundles.json') != ''
         env:
-          PYTHONPATH: src
+          PYTHONPATH: src:${{ github.workspace }}/eval-meta
         run: python -m evoagent.bundle_signer promote --bundles .evo/workflow-bundles.json --signatures .evo/workflow-signatures.json --trusted .evo/trusted-keys --active .evo/active-workflow-bundle.txt
       - name: Report that the bundle gate was skipped
         if: hashFiles('.evo/workflow-bundles.json') == ''
