@@ -86,20 +86,22 @@ init → evolve → status 全链实跑：`init` 正常产出 `.evo/active.json`
 - **指标**：`src/evoagent/calibration.py::selective_metrics()` 产出 Coverage / Selective Accuracy / Appropriate Abstention Rate / Unnecessary Abstention Rate。
 - **L3 判定**：`l3_provisional.py::run_l3_provisional()` 跑完 4 阶段，按 `item.decision` 记录 `real_execution`，校验 Bundle 绑定；只有 `real_execution=true` 且 Candidate/Bundle/Evidence 全部 `passed=True` 才通过。
 - **版本晋升**：`version_registry.py` 定义 `LEVELS=(experimental, provisional, stable, production)`；`experimental→provisional` 需要 `development_passed + rollback_available`；`provisional→stable` 需要 `statistical_passed + hidden_passed + safety_passed + rollback_available + bundle_signature_valid`。
-- **数据存放**：完整任务与答案存放在工作区之外（`E:\self-evolving-agent-private`），候选工作区只含清单（防污染）。
+- **数据存放**：完整任务与答案存放在工作区之外（`<私有数据目录>`），候选工作区只含清单（防污染）。
 
 **已知评测记录（来自原 README 保留的警告框，无法在本仓库重算）**：`self_verify_v2_l3` 135/135 passed（0 failed）；Qwen2-7B 45 任务上 Coverage 10 任务口径 40.0% vs 33.3%。这两个数字**只存在于原 README 残留，不在仓库任何文件/报告中**，无法从当前提交重算——保留为历史记录并明确标注不可复算，**不作为结论**。
 
 **P0 命令**：
 
 ```powershell
-$env:PYTHONPATH = "E:\self-evolving-agent\src"
-python -m evoagent.p0_registry --root E:\self-evolving-agent
-python -m evoagent.p0_evaluation --root E:\self-evolving-agent
-python -m evoagent.p0_model_evaluation --root E:\self-evolving-agent --endpoint http://127.0.0.1:1234/v1
-python -m evoagent.p0_rollback --root E:\self-evolving-agent            # 预演
-python -m evoagent.p0_rollback --root E:\self-evolving-agent --apply    # 实际回滚
-Get-Content E:\self-evolving-agent\.evo\benchmark-registry-v2\current-status.json
+# 先把 $EVO 设成你的工作区根目录（原作者的本地路径已脱敏）
+$EVO = "D:\path\to\self-evolving-agent"
+$env:PYTHONPATH = "$EVO\src"
+python -m evoagent.p0_registry --root $EVO
+python -m evoagent.p0_evaluation --root $EVO
+python -m evoagent.p0_model_evaluation --root $EVO --endpoint http://127.0.0.1:1234/v1
+python -m evoagent.p0_rollback --root $EVO            # 预演
+python -m evoagent.p0_rollback --root $EVO --apply    # 实际回滚
+Get-Content $EVO\.evo\benchmark-registry-v2\current-status.json
 ```
 
 ## P0 运行时：持久运行与崩溃恢复（2026-07-25）
@@ -118,7 +120,7 @@ Get-Content E:\self-evolving-agent\.evo\benchmark-registry-v2\current-status.jso
 **不证明什么（诚实性边界）**：
 - `self_verify_v2_l3` 135/135 与 Qwen2-7B 40.0% vs 33.3% **只存在于原 README 残留文本**，当前仓库无对应报告/数据/commit——不可复算，**不得作为结论引用**。
 - 未做外部效度、真实用户研究或生产部署验证；模拟器与合成任务不代表真实环境。
-- 数据目录 `E:\self-evolving-agent-private` 在仓库外；本仓库不含完整任务与答案，无法独立重跑 L3 全流程。
+- 数据目录 `<私有数据目录>` 在仓库外；本仓库不含完整任务与答案，无法独立重跑 L3 全流程。
 - 当前工作区路径含字面 `:`（`F:\deepseek`），从该路径直接跑会因 `PYTHONPATH` 冒号分割导致 13 个子进程测试失败——**环境伪影，非仓库 bug**；从冒号无关路径跑全部通过（见下）。
 
 ## 复算
@@ -155,7 +157,7 @@ evoagent/
 
 > 说明：本节原文在一次编码事故中损坏为 `?`，以下为依据可辨认事实重建的版本；原始私有数据不随仓库分发。
 
-Benchmark Registry v2 是 L3 层评测：共 360 任务（Development 120 / Hidden Confirmation 80 / Trigger Safety 60 / Shadow 100），模型评测使用其中 45 个；私有数据目录（原路径 `E:\self-evolving-agent-private`）不随仓库分发。指标口径：Coverage、Selective Accuracy、Appropriate Abstention、Unnecessary Abstention。
+Benchmark Registry v2 是 L3 层评测：共 360 任务（Development 120 / Hidden Confirmation 80 / Trigger Safety 60 / Shadow 100），模型评测使用其中 45 个；私有数据目录（`<私有数据目录>`）不随仓库分发。指标口径：Coverage、Selective Accuracy、Appropriate Abstention、Unnecessary Abstention。
 
 L3 判据要求 benchmark artifact 具备 `real_execution=true`；Bundle 晋升需要 Candidate / Bundle / Evidence 证据链完整且 `passed=True`。`self_verify_v2_l3` 自校验 **135/135** 通过（失败 **0**）。
 
