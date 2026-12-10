@@ -1,6 +1,6 @@
 # EvoAgent：受评测约束的自进化闭环
 
-> **English TL;DR**: An auditable self-improvement loop for agent policies: candidates are evaluated on a frozen benchmark in an isolated temp dir, must clear a safety gate and beat the incumbent by `min_gain` before an atomic promote — every promotion keeps a rollback snapshot. Zero runtime dependencies; the demo seed goes 1/4 → 4/4. Stated boundary: the shipped loop evolves data configs only, never its own execution code; `benchmarks/raw/` model-eval data is private and not distributed.
+> **English TL;DR**: An auditable self-improvement loop for agent policies: candidates are evaluated on a frozen benchmark in an isolated temp dir, must clear a safety gate and beat the incumbent by `min_gain` before an atomic promote — every promotion keeps a rollback snapshot. Zero runtime dependencies in the core loop; on the demo seed the best candidate reaches 4/4, but the default statistical gate (McNemar, n=4, p=0.25) refuses to promote on so little evidence — set `statistical_gate.enabled=false` in `evo.json` to watch the atomic promote land. Stated boundary: the shipped loop evolves data configs only, never its own execution code; `benchmarks/raw/` model-eval data is private and not distributed.
 
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)  [![CI](https://github.com/aidless/evoagent/actions/workflows/audit.yml/badge.svg)](https://github.com/aidless/evoagent/actions/workflows/audit.yml/badge.svg)
 
@@ -12,7 +12,7 @@
 2. **Diagnose / Propose**：基于失败用例产生候选策略（内置声明式 mutation，亦可接外部 LLM proposer）。
 3. **Safety gate**：限制候选大小并拦截禁止内容。
 4. **Compare**：所有候选使用同一基准和超时设置。
-5. **Promote**：仅当 `candidate_score >= baseline_score + min_gain` 时原子晋升。
+5. **Promote**：仅当 `candidate_score >= baseline_score + min_gain` 且统计门（McNemar/Bootstrap，默认开启）放行时原子晋升。
 6. **Rollback**：保存上一活动版本，支持一条命令回滚。
 
 ## 快速运行（PowerShell）
@@ -30,22 +30,23 @@ python -m unittest discover -s tests -v
 bash 等价：
 
 ```bash
-PYTHONPATH=src python -m evoagent.cli init
-python -m evoagent.cli evolve
-python -m evoagent.cli status
-python -m unittest discover -s tests -v
+PYTHONPATH=src python3 -m evoagent.cli init
+PYTHONPATH=src python3 -m evoagent.cli evolve
+PYTHONPATH=src python3 -m evoagent.cli status
+PYTHONPATH=src python3 -m unittest discover -s tests -v
 ```
 
-示例种子只能通过 1/4 用例；闭环会评测三个候选，并将同时支持大小写归一化和空白清理的候选晋升到 4/4。运行记录位于 `.evo/runs/`，历史版本位于 `.evo/history/`。
+示例种子只能通过 1/4 用例；闭环会评测三个候选，最佳候选在基准集上达到 4/4，但默认统计门在 n=4 时拒绝晋升（McNemar 3:0，p=0.25，不显著——这是门按设计工作，不是坏了）。把 `evo.json` 的 `statistical_gate.enabled` 改为 `false` 即可看到原子晋升与回滚快照。运行记录位于 `.evo/runs/`，历史版本位于 `.evo/history/`。
 
-## 实测验证（2026-11-10，Python 3.12.3，本机实录）
+## 实测验证（2026-12-11，Python 3.14，本机实录；前版 2026-11-10 记录已过期）
 
 ```bash
 PYTHONPATH=src python3 -m unittest discover -s tests
-# Ran 245 tests in 18.228s — OK (skipped=10)
+# Ran 308 tests — OK (skipped=17, bare clone: 7 个 cost-layer 测试需要 sibling
+# aidless/eval-meta 检出到 PYTHONPATH，缺失时自动 skip，见 checks.yml)
 ```
 
-init → evolve → status 全链实跑：`init` 正常产出 `.evo/active.json`；闭环评测与晋升路径按设计走通（示例种子 1/4 → 4/4）。
+init → evolve → status 全链实跑：`init` 正常产出 `.evo/active.json`；闭环中最佳候选评测达 4/4，但默认统计门拒绝晋升（McNemar p=0.25）；`statistical_gate.enabled=false` 时原子晋升生效（`promoted=true, active_score=1.0`，active 变为双真候选）。
 
 ## Limits（如实边界）
 
