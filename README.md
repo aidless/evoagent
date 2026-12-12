@@ -122,7 +122,7 @@ Get-Content $EVO\.evo\benchmark-registry-v2\current-status.json
 - `self_verify_v2_l3` 135/135 与 Qwen2-7B 40.0% vs 33.3% **只存在于原 README 残留文本**，当前仓库无对应报告/数据/commit——不可复算，**不得作为结论引用**。
 - 未做外部效度、真实用户研究或生产部署验证；模拟器与合成任务不代表真实环境。
 - 数据目录 `<私有数据目录>` 在仓库外；本仓库不含完整任务与答案，无法独立重跑 L3 全流程。
-- 当前工作区路径含字面 `:`（`F:\deepseek`），从该路径直接跑会因 `PYTHONPATH` 冒号分割导致 13 个子进程测试失败——**环境伪影，非仓库 bug**；从冒号无关路径跑全部通过（见下）。
+- 当前工作区路径含字面 `:`（`<workspace-root>`），从该路径直接跑会因 `PYTHONPATH` 冒号分割导致 13 个子进程测试失败——**环境伪影，非仓库 bug**；从冒号无关路径跑全部通过（见下）。
 
 ## 复算
 
@@ -254,7 +254,7 @@ distributed, so only the committed JSON above is claimed as a result; see `Limit
 
 ## 本机可重跑性
 
-`make eval` 跑 `tests/` 共 268 条（cwd=src + `PYTHONPATH=.`），deselect 的 3 条（`tests/test_bundle_signer.py` 2 条、`tests/test_multi_worker.py` 1 条）只在本工作区红：目录名 `F:\deepseek` 含 ':'，会把测试交给子进程的绝对 `PYTHONPATH` 按 POSIX 分隔符切开；同一份树放到无冒号路径下跑 `python3 -m unittest discover -s tests` 是 `Ran 280 tests / OK (skipped=10)`。完整 CI 命令见 `make ci-eval`。
+`make eval` 跑 `tests/` 共 268 条（cwd=src + `PYTHONPATH=.`），deselect 的 3 条（`tests/test_bundle_signer.py` 2 条、`tests/test_multi_worker.py` 1 条）只在本工作区红：目录名 `<workspace-root>` 含 ':'，会把测试交给子进程的绝对 `PYTHONPATH` 按 POSIX 分隔符切开；同一份树放到无冒号路径下跑 `python3 -m unittest discover -s tests` 是 `Ran 280 tests / OK (skipped=10)`。完整 CI 命令见 `make ci-eval`。
 
 ## 验收判据：可执行题库 `eval/cases.jsonl`（2026-11-13）
 
