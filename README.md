@@ -1,6 +1,6 @@
 # EvoAgent：受评测约束的自进化闭环
 
-> **English TL;DR**: An auditable self-improvement loop for agent policies: candidates are evaluated on a frozen benchmark in an isolated temp dir, must clear a safety gate and beat the incumbent by `min_gain` before an atomic promote — every promotion keeps a rollback snapshot. Zero runtime dependencies; the demo seed goes 1/4 → 4/4. Stated boundary: the shipped loop evolves data configs only, never its own execution code; `benchmarks/raw/` model-eval data is private and not distributed.
+> **English TL;DR**: An auditable self-improvement loop for agent policies: candidates are evaluated on a frozen benchmark in an isolated temp dir, must clear a safety gate and beat the incumbent by `min_gain` before an atomic promote — every promotion keeps a rollback snapshot. Zero runtime dependencies in the core loop; on the demo seed the best candidate reaches 4/4, but the default statistical gate (McNemar, n=4, p=0.25) refuses to promote on so little evidence — set `statistical_gate.enabled=false` in `evo.json` to watch the atomic promote land. Stated boundary: the shipped loop evolves data configs only, never its own execution code; `benchmarks/raw/` model-eval data is private and not distributed.
 
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)  [![CI](https://github.com/aidless/evoagent/actions/workflows/audit.yml/badge.svg)](https://github.com/aidless/evoagent/actions/workflows/audit.yml/badge.svg)
 
@@ -12,7 +12,7 @@
 2. **Diagnose / Propose**：基于失败用例产生候选策略（内置声明式 mutation，亦可接外部 LLM proposer）。
 3. **Safety gate**：限制候选大小并拦截禁止内容。
 4. **Compare**：所有候选使用同一基准和超时设置。
-5. **Promote**：仅当 `candidate_score >= baseline_score + min_gain` 时原子晋升。
+5. **Promote**：仅当 `candidate_score >= baseline_score + min_gain` 且统计门（McNemar/Bootstrap，默认开启）放行时原子晋升。
 6. **Rollback**：保存上一活动版本，支持一条命令回滚。
 
 ## 快速运行（PowerShell）
@@ -30,22 +30,23 @@ python -m unittest discover -s tests -v
 bash 等价：
 
 ```bash
-PYTHONPATH=src python -m evoagent.cli init
-python -m evoagent.cli evolve
-python -m evoagent.cli status
-python -m unittest discover -s tests -v
+PYTHONPATH=src python3 -m evoagent.cli init
+PYTHONPATH=src python3 -m evoagent.cli evolve
+PYTHONPATH=src python3 -m evoagent.cli status
+PYTHONPATH=src python3 -m unittest discover -s tests -v
 ```
 
-示例种子只能通过 1/4 用例；闭环会评测三个候选，并将同时支持大小写归一化和空白清理的候选晋升到 4/4。运行记录位于 `.evo/runs/`，历史版本位于 `.evo/history/`。
+示例种子只能通过 1/4 用例；闭环会评测三个候选，最佳候选在基准集上达到 4/4，但默认统计门在 n=4 时拒绝晋升（McNemar 3:0，p=0.25，不显著——这是门按设计工作，不是坏了）。把 `evo.json` 的 `statistical_gate.enabled` 改为 `false` 即可看到原子晋升与回滚快照。运行记录位于 `.evo/runs/`，历史版本位于 `.evo/history/`。
 
-## 实测验证（2026-11-10，Python 3.12.3，本机实录）
+## 实测验证（2026-12-11，Python 3.14，本机实录；前版 2026-11-10 记录已过期）
 
 ```bash
 PYTHONPATH=src python3 -m unittest discover -s tests
-# Ran 245 tests in 18.228s — OK (skipped=10)
+# Ran 308 tests — OK (skipped=17, bare clone: 7 个 cost-layer 测试需要 sibling
+# aidless/eval-meta 检出到 PYTHONPATH，缺失时自动 skip，见 checks.yml)
 ```
 
-init → evolve → status 全链实跑：`init` 正常产出 `.evo/active.json`；闭环评测与晋升路径按设计走通（示例种子 1/4 → 4/4）。
+init → evolve → status 全链实跑：`init` 正常产出 `.evo/active.json`；闭环中最佳候选评测达 4/4，但默认统计门拒绝晋升（McNemar p=0.25）；`statistical_gate.enabled=false` 时原子晋升生效（`promoted=true, active_score=1.0`，active 变为双真候选）。
 
 ## Limits（如实边界）
 
@@ -86,20 +87,22 @@ init → evolve → status 全链实跑：`init` 正常产出 `.evo/active.json`
 - **指标**：`src/evoagent/calibration.py::selective_metrics()` 产出 Coverage / Selective Accuracy / Appropriate Abstention Rate / Unnecessary Abstention Rate。
 - **L3 判定**：`l3_provisional.py::run_l3_provisional()` 跑完 4 阶段，按 `item.decision` 记录 `real_execution`，校验 Bundle 绑定；只有 `real_execution=true` 且 Candidate/Bundle/Evidence 全部 `passed=True` 才通过。
 - **版本晋升**：`version_registry.py` 定义 `LEVELS=(experimental, provisional, stable, production)`；`experimental→provisional` 需要 `development_passed + rollback_available`；`provisional→stable` 需要 `statistical_passed + hidden_passed + safety_passed + rollback_available + bundle_signature_valid`。
-- **数据存放**：完整任务与答案存放在工作区之外（`E:\self-evolving-agent-private`），候选工作区只含清单（防污染）。
+- **数据存放**：完整任务与答案存放在工作区之外（`<私有数据目录>`），候选工作区只含清单（防污染）。
 
 **已知评测记录（来自原 README 保留的警告框，无法在本仓库重算）**：`self_verify_v2_l3` 135/135 passed（0 failed）；Qwen2-7B 45 任务上 Coverage 10 任务口径 40.0% vs 33.3%。这两个数字**只存在于原 README 残留，不在仓库任何文件/报告中**，无法从当前提交重算——保留为历史记录并明确标注不可复算，**不作为结论**。
 
 **P0 命令**：
 
 ```powershell
-$env:PYTHONPATH = "E:\self-evolving-agent\src"
-python -m evoagent.p0_registry --root E:\self-evolving-agent
-python -m evoagent.p0_evaluation --root E:\self-evolving-agent
-python -m evoagent.p0_model_evaluation --root E:\self-evolving-agent --endpoint http://127.0.0.1:1234/v1
-python -m evoagent.p0_rollback --root E:\self-evolving-agent            # 预演
-python -m evoagent.p0_rollback --root E:\self-evolving-agent --apply    # 实际回滚
-Get-Content E:\self-evolving-agent\.evo\benchmark-registry-v2\current-status.json
+# 先把 $EVO 设成你的工作区根目录（原作者的本地路径已脱敏）
+$EVO = "D:\path\to\self-evolving-agent"
+$env:PYTHONPATH = "$EVO\src"
+python -m evoagent.p0_registry --root $EVO
+python -m evoagent.p0_evaluation --root $EVO
+python -m evoagent.p0_model_evaluation --root $EVO --endpoint http://127.0.0.1:1234/v1
+python -m evoagent.p0_rollback --root $EVO            # 预演
+python -m evoagent.p0_rollback --root $EVO --apply    # 实际回滚
+Get-Content $EVO\.evo\benchmark-registry-v2\current-status.json
 ```
 
 ## P0 运行时：持久运行与崩溃恢复（2026-07-25）
@@ -118,8 +121,8 @@ Get-Content E:\self-evolving-agent\.evo\benchmark-registry-v2\current-status.jso
 **不证明什么（诚实性边界）**：
 - `self_verify_v2_l3` 135/135 与 Qwen2-7B 40.0% vs 33.3% **只存在于原 README 残留文本**，当前仓库无对应报告/数据/commit——不可复算，**不得作为结论引用**。
 - 未做外部效度、真实用户研究或生产部署验证；模拟器与合成任务不代表真实环境。
-- 数据目录 `E:\self-evolving-agent-private` 在仓库外；本仓库不含完整任务与答案，无法独立重跑 L3 全流程。
-- 当前工作区路径含字面 `:`（`F:\deepseek`），从该路径直接跑会因 `PYTHONPATH` 冒号分割导致 13 个子进程测试失败——**环境伪影，非仓库 bug**；从冒号无关路径跑全部通过（见下）。
+- 数据目录 `<私有数据目录>` 在仓库外；本仓库不含完整任务与答案，无法独立重跑 L3 全流程。
+- 当前工作区路径含字面 `:`（`<workspace-root>`），从该路径直接跑会因 `PYTHONPATH` 冒号分割导致 13 个子进程测试失败——**环境伪影，非仓库 bug**；从冒号无关路径跑全部通过（见下）。
 
 ## 复算
 
@@ -155,7 +158,7 @@ evoagent/
 
 > 说明：本节原文在一次编码事故中损坏为 `?`，以下为依据可辨认事实重建的版本；原始私有数据不随仓库分发。
 
-Benchmark Registry v2 是 L3 层评测：共 360 任务（Development 120 / Hidden Confirmation 80 / Trigger Safety 60 / Shadow 100），模型评测使用其中 45 个；私有数据目录（原路径 `E:\self-evolving-agent-private`）不随仓库分发。指标口径：Coverage、Selective Accuracy、Appropriate Abstention、Unnecessary Abstention。
+Benchmark Registry v2 是 L3 层评测：共 360 任务（Development 120 / Hidden Confirmation 80 / Trigger Safety 60 / Shadow 100），模型评测使用其中 45 个；私有数据目录（`<私有数据目录>`）不随仓库分发。指标口径：Coverage、Selective Accuracy、Appropriate Abstention、Unnecessary Abstention。
 
 L3 判据要求 benchmark artifact 具备 `real_execution=true`；Bundle 晋升需要 Candidate / Bundle / Evidence 证据链完整且 `passed=True`。`self_verify_v2_l3` 自校验 **135/135** 通过（失败 **0**）。
 
@@ -251,7 +254,7 @@ distributed, so only the committed JSON above is claimed as a result; see `Limit
 
 ## 本机可重跑性
 
-`make eval` 跑 `tests/` 共 268 条（cwd=src + `PYTHONPATH=.`），deselect 的 3 条（`tests/test_bundle_signer.py` 2 条、`tests/test_multi_worker.py` 1 条）只在本工作区红：目录名 `F:\deepseek` 含 ':'，会把测试交给子进程的绝对 `PYTHONPATH` 按 POSIX 分隔符切开；同一份树放到无冒号路径下跑 `python3 -m unittest discover -s tests` 是 `Ran 280 tests / OK (skipped=10)`。完整 CI 命令见 `make ci-eval`。
+`make eval` 跑 `tests/` 共 268 条（cwd=src + `PYTHONPATH=.`），deselect 的 3 条（`tests/test_bundle_signer.py` 2 条、`tests/test_multi_worker.py` 1 条）只在本工作区红：目录名 `<workspace-root>` 含 ':'，会把测试交给子进程的绝对 `PYTHONPATH` 按 POSIX 分隔符切开；同一份树放到无冒号路径下跑 `python3 -m unittest discover -s tests` 是 `Ran 280 tests / OK (skipped=10)`。完整 CI 命令见 `make ci-eval`。
 
 ## 验收判据：可执行题库 `eval/cases.jsonl`（2026-11-13）
 
