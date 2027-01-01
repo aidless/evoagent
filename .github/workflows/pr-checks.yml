@@ -32,6 +32,8 @@ jobs:
         run: |
           pip install -q -r requirements.txt
           pip install -q -e .
+          # pytest also collects the tests in the pinned eval-meta checkout.
+          python -m pip install -q "numpy>=1.24,<3"
           if command -v pytest >/dev/null 2>&1; then
             PYTHONPATH="src:$PWD/eval-meta" pytest -q
           else
