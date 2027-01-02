@@ -3,18 +3,39 @@ on:
   pull_request:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   checks:
+    timeout-minutes: 30
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: "3.11"
+      # Campaign tests import eval_meta.trust from a sibling checkout.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          repository: aidless/eval-meta
+          path: eval-meta
+          ref: 7ac680bae7e413b734debd4d3a7914365cba694d
       - name: Syntax check (compileall)
-        run: python -m compileall -q . || true
+        run: python -m compileall -q .
       - name: Tests if present
         run: |
-          if [ -f requirements.txt ]; then pip install -q -r requirements.txt || true; fi
-          if command -v pytest >/dev/null 2>&1; then pytest -q; else echo "no pytest"; fi
+          pip install -q -r requirements.txt
+          pip install -q -e .
+          # pytest also collects the tests in the pinned eval-meta checkout.
+          python -m pip install -q "numpy>=1.24,<3"
+          if command -v pytest >/dev/null 2>&1; then
+            PYTHONPATH="src:$PWD/eval-meta" pytest -q
+          else
+            PYTHONPATH="src:$PWD/eval-meta" python -m unittest discover -s tests
+          fi

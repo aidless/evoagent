@@ -2,18 +2,43 @@ name: checks
 on: [push, pull_request]
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   tests:
+    timeout-minutes: 30
     runs-on: ubuntu-latest
     strategy:
       matrix:
         python-version: ['3.10', '3.12']
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: ${{ matrix.python-version }}
+      # The trust-probe campaign scripts import eval_meta.trust from a sibling
+      # eval-meta checkout (`ROOT.parents[2] / "eval-meta"`); it was never in
+      # this repo, so every campaign invocation died with ModuleNotFoundError.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          repository: aidless/eval-meta
+          path: eval-meta
+          ref: 7ac680bae7e413b734debd4d3a7914365cba694d
       # cryptography + requests are declared in pyproject; the template
       # workflow installed only pytest, so the suite could not import.
       - run: python -m pip install -e . pytest
       - run: python -m pytest tests -q
+        env:
+          # The campaign scripts prepend `<repo>/../../eval-meta` to sys.path,
+          # which is outside the runner workspace; expose the same checkout via
+          # PYTHONPATH so subprocesses find eval_meta too.
+          PYTHONPATH: ${{ github.workspace }}/eval-meta
+      - name: Recompute the offline toy trace
+        env:
+          PYTHONPATH: src:${{ github.workspace }}/eval-meta
+        run: python scripts/toy_trace.py --check evidence/toy-trace.json

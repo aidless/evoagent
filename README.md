@@ -1,107 +1,85 @@
-# EvoAgent：受评测约束的自进化闭环
+# EvoAgent
 
-> **English TL;DR**: An auditable self-improvement loop for agent policies: candidates are evaluated on a frozen benchmark in an isolated temp dir, must clear a safety gate and beat the incumbent by `min_gain` before an atomic promote — every promotion keeps a rollback snapshot. Zero runtime dependencies; the demo seed goes 1/4 → 4/4. Stated boundary: the shipped loop evolves data configs only, never its own execution code; `benchmarks/raw/` model-eval data is private and not distributed.
+[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)  [![CI](https://github.com/aidless/evoagent/actions/workflows/audit.yml/badge.svg)](https://github.com/aidless/evoagent/actions/workflows/audit.yml)
 
-[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)  [![CI](https://github.com/aidless/evoagent/actions/workflows/audit.yml/badge.svg)](https://github.com/aidless/evoagent/actions/workflows/audit.yml/badge.svg)
+Package **0.1.0** (`pyproject.toml`, `src/evoagent/__init__.py`). The audit workflow runs on Python 3.12 and runs the same unit suite and toy trace as `make check`, with the pinned eval-meta checkout on the import path.
 
-这不是“让模型随意改写自己”，而是一个可审计的改进控制器。候选策略只有在固定基准集上优于当前版本、通过安全门且达到最小增益时，才会成为活动版本；每次晋升都保留回滚快照。
+## Problem
 
-## 闭环
+EvoAgent scores a JSON config on a frozen benchmark in a temporary directory, and it atomically promotes that config only when a safety check and a minimum-gain compare both pass, keeping a rollback snapshot.
+`make check` recomputes this on a toy benchmark of 4 string cases: the seed passes 1/4, and a hand-written mutation list already contains the flag pair that passes 4/4. That is the controller mechanic, not evidence that an agent improved.
+With the statistical gate shipped in `evo.json` left on, that 1/4 to 4/4 score change is rejected. Scores that need `benchmarks/raw/` or a private model run are not produced here.
 
-1. **Evaluate**：在隔离临时目录中评测活动策略。
-2. **Diagnose / Propose**：基于失败用例产生候选策略（内置声明式 mutation，亦可接外部 LLM proposer）。
-3. **Safety gate**：限制候选大小并拦截禁止内容。
-4. **Compare**：所有候选使用同一基准和超时设置。
-5. **Promote**：仅当 `candidate_score >= baseline_score + min_gain` 时原子晋升。
-6. **Rollback**：保存上一活动版本，支持一条命令回滚。
+## Run
 
-## 快速运行（PowerShell）
-
-在仓库根目录执行（PowerShell）：
-
-```powershell
-$env:PYTHONPATH = "$PWD\src"
-python -m evoagent.cli init
-python -m evoagent.cli evolve
-python -m evoagent.cli status
-python -m unittest discover -s tests -v
-```
-
-bash 等价：
+Declared third-party imports are `cryptography` and `requests` (see `requirements.txt`). The toy loop itself is standard-library code. One install needs network; `make check` does not download data and does not call a model.
 
 ```bash
-PYTHONPATH=src python -m evoagent.cli init
-python -m evoagent.cli evolve
-python -m evoagent.cli status
-python -m unittest discover -s tests -v
+python3 -m pip install -e .
+make check
 ```
 
-示例种子只能通过 1/4 用例；闭环会评测三个候选，并将同时支持大小写归一化和空白清理的候选晋升到 4/4。运行记录位于 `.evo/runs/`，历史版本位于 `.evo/history/`。
+`make check` runs `python3 -m unittest discover -s tests` and then `python3 scripts/toy_trace.py --check evidence/toy-trace.json`. The second command reruns the controller and diffs the stable fields against the committed trace. A mismatch exits 1. Some tests skip when a private registry or local model weights are absent. A skip is not a pass of that private data.
 
-## 实测验证（2026-11-10，Python 3.12.3，本机实录）
+Manual equivalent, from a clean tree, if you only want the toy loop:
 
 ```bash
-PYTHONPATH=src python3 -m unittest discover -s tests
-# Ran 245 tests in 18.228s — OK (skipped=10)
+PYTHONPATH=src python3 -m evoagent.cli init
+PYTHONPATH=src python3 -m evoagent.cli evolve
+PYTHONPATH=src python3 -m evoagent.cli status
 ```
 
-init → evolve → status 全链实跑：`init` 正常产出 `.evo/active.json`；闭环评测与晋升路径按设计走通（示例种子 1/4 → 4/4）。
+On the shipped `evo.json`, `evolve` does **not** promote. The legacy score rule would, and the statistical gate rejects the sample (McNemar p = 0.25). The post-step that reads `benchmarks/raw/gsm8k-test.jsonl` records `verified: false` because that file is not in the repository.
 
-## Limits（如实边界）
+## What the trace records
 
-- `evolve`/`status` 中的 intelligence 自评子步依赖 `benchmarks/raw/gsm8k-test.jsonl`——该目录是私有评测数据，不随仓库分发；无此文件时该子步报 `FileNotFoundError` 并 `verified:false`，其余子步（评测、晋升、回滚）不受影响。
-- P0 两节的数字（360 任务、135/135、40.0% vs 33.3%、100 次压力事件）引自 2026-07-25 的原始运行记录，本仓库不含可复跑这些数字的私有数据；Bundle 哈希以运行时输出为准。
+Source: `scripts/toy_trace.py`. Artifact: `evidence/toy-trace.json`. Failure notes: `FAILURE_MODES.md`.
 
-## 接入真实 Agent
+| State | Measured result |
+|---|---|
+| Shipped config, seed to the authored 4/4 candidate | `legacy_promoted: true`, `promoted: false`, reason `mcnemar_not_significant`, active id stays `1edc29a02951` (the seed) |
+| Statistical gate off | Promotes the authored `normalize_case` + `trim_whitespace` candidate, id `f8a196f466db`, score 4/4 |
+| Next round from that candidate | No gain. All three menu entries are the same id. `promoted: false` |
+| Statistical gate off, only the case-fold mutation | Promotes a 2/4 candidate. Gain is 0.25, and `min_gain` is 0.01 |
+| Safety | `shutdown /s` is rejected. `{"cmd":"shutdown","flag":"/s"}` is accepted |
+| Rollback | Restores the seed. A rewritten snapshot is installed with no hash check. A non-JSON snapshot leaves `active.json` unreadable and deletes the history file |
 
-- 将 `seed.json` 换成当前提示词、工具策略或参数配置。
-- 将 `examples/benchmark.json` 换成冻结的代表性任务集；保留一份不参与提案的隐藏测试集更可靠。
-- 将 `evaluator_command` 指向真实评测器。每个用例通过环境变量获得 `EVO_CANDIDATE`、`EVO_INPUT`、`EVO_EXPECTED`、`EVO_CASE_ID`，并向 stdout 返回 `{"passed": true}`。
-- 可设置 `proposer_command` 接入任意本地或远程模型。它从 `EVO_INCUMBENT` 和 `EVO_FAILURES` 读取上下文，向 stdout 输出 JSON 候选数组。
+Wall-clock fields (`duration_s`, `latency_s`, `latency_increase`, `run_id`) are not part of the diff. `latency_regression` is omitted from stored reason lists because a slow host can add it without changing this sample's decision.
 
-## 安全原则
+## Plateau sentence
 
-当前版本默认只进化数据配置，不允许框架自动改写自身执行代码；候选在临时目录评测、每项有超时、晋升有门槛且可回滚。生产使用时还应加入隐藏回归集、成本/延迟上限、人工审批、网络与文件权限隔离以及签名发布。
+`research/findings.md` says ten rounds stayed at score 1.0 on active id `f8a196f466db`. That id is the content hash of the solved toy policy above, and `make check` recomputes one follow-up round that does not promote. No committed JSON or JSONL file contains ten rounds. The ten-round count is not a result of this repository.
 
-## P0：Benchmark Registry v2（2026-07-25）
+## Not results
 
-> 说明：本节原文在一次编码事故中损坏为 `?`，以下为依据可辨认事实重建的版本；原始私有数据不随仓库分发。
+These appear in older notes and are **not** recomputed by `make check`. Do not cite them as outcomes of a fresh clone.
 
-Benchmark Registry v2 是 L3 层评测：共 360 任务（Development 120 / Hidden Confirmation 80 / Trigger Safety 60 / Shadow 100），模型评测使用其中 45 个；私有数据目录（原路径 `E:\self-evolving-agent-private`）不随仓库分发。指标口径：Coverage、Selective Accuracy、Appropriate Abstention、Unnecessary Abstention。
+- Model scores in the previous README (including 135/135 and 40.0% vs 33.3%). They are not in a rerunnable data file here.
+- Soak cycle counts in `docs/p0-durable-runtime-and-soak-report.md`.
+- `benchmarks/registry-v2/summary.json` records `tasks: 360`. The task and answer files next to it are redacted stubs, so that count is a label, not a run.
+- Anything under `benchmarks/raw/`. That directory is gitignored.
+- `research/prompt-candidates*/` JSON files record an author-machine GGUF path and are not a setup guide.
 
-L3 判据要求 benchmark artifact 具备 `real_execution=true`；Bundle 晋升需要 Candidate / Bundle / Evidence 证据链完整且 `passed=True`。`self_verify_v2_l3` 自校验 **135/135** 通过（失败 **0**）。
+Workstation absolute paths in those older notes are the author's machine layout from the day they were written. They are not setup instructions. This README has none.
 
-Bundle 当前状态（按可辨认部分重建，符号以运行时输出为准）：
+## GitHub About
+
+The repository description is not stored in git. As of this change it still says the plateau is documented, which this tree does not support. Replacement text, within GitHub's 350-character description limit:
 
 ```text
-6bc00a318f9c (self_verify_v2_l3)
-  provisional → experimental
-  automatic safety rollback
-61ed787d516c (self_verify_v1)
-  active experimental_safety_fallback
+Toy config controller (v0.1.0): safety gate, min-gain compare, atomic promote, rollback. The demo is 4 string cases, not real agent improvement. make check recomputes the trace.
 ```
 
-当 `active_bundle_valid=false` 时，需要重新产出 Bundle 并通过同一判据后再置为 Stable。
+## Layout
 
-模型实测：Qwen2-7B 在 45 任务中，Coverage 口径（10 任务子集）**40.0%** 对 **33.3%**。
-
-运行入口（在仓库根目录执行；原始命令使用绝对路径，此处已改为相对路径）：
-
-```powershell
-$env:PYTHONPATH = "$PWD\src"
-python -m evoagent.p0_registry --root .
-python -m evoagent.p0_evaluation --root .
-python -m evoagent.p0_model_evaluation --root . --endpoint http://127.0.0.1:1234/v1
-# 回滚（先预演，确认后再 --apply）
-python -m evoagent.p0_rollback --root .
-python -m evoagent.p0_rollback --root . --apply
-Get-Content .evo/benchmark-registry-v2/current-status.json
+```text
+src/evoagent/     controller (evolve, safety_check, rollback)
+examples/         4-case benchmark and evaluator
+scripts/toy_trace.py
+evidence/toy-trace.json
+tests/            unittest suite run by make check
 ```
 
-## P0：运行时加固（2026-07-25）
+The shipped loop edits JSON configs. It does not rewrite its own Python.
 
-> 说明：本节原文同样在编码事故中损坏，以下为依据可辨认事实重建的版本。
-
-运行时加固覆盖：Action Policy（写路径白名单与信任根变更判定）、RunState、SHA-256 哈希链 Checkpoint、Lease/Heartbeat、Kill Switch 与 Durable Scheduler。对应实现见 `src/evoagent/action_policy.py`、`durable_run.py`、`event_log.py`、`checkpoint.py`、`lease.py`、`budget.py`、`idempotency.py`、`guarded_executor.py`、`scheduler.py`。
-
-压力测试报告为本地运行产物（不入库）：`.evo/durable-runtime-smoke/p0-report.json`（100 次压力事件、异常 0、231 条事件日志；口径以该报告文件为准）。
+[Earlier technical notes and dated results](https://github.com/aidless/evoagent/blob/2dbbd40978cb05baccb4ba1c729e64133b6ce3d0/README.md)
