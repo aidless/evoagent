@@ -22,7 +22,8 @@ dependencies = [
 # nothing in the core loop needs it.
 models = [
     "torch>=2.14.1",
-    "transformers>=4.40",
+    "transformers>=4.40,<5; python_version < '3.11'",
+    "transformers>=5.27.1,<6; python_version >= '3.11'",
     "accelerate>=0.30",
     "peft>=0.10",
 ]
