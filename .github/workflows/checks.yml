@@ -38,3 +38,7 @@ jobs:
           # which is outside the runner workspace; expose the same checkout via
           # PYTHONPATH so subprocesses find eval_meta too.
           PYTHONPATH: ${{ github.workspace }}/eval-meta
+      - name: Recompute the offline toy trace
+        env:
+          PYTHONPATH: src:${{ github.workspace }}/eval-meta
+        run: python scripts/toy_trace.py --check evidence/toy-trace.json
