@@ -61,6 +61,89 @@ class AppendReadTests(unittest.TestCase):
         self.assertEqual(row["edits"][0]["kind"], "tool")
         self.assertEqual(row["edits"][0]["verdict"], "effective_fix")
         self.assertAlmostEqual(row["prediction_precision"], 0.5)
+        # dual regression rates persisted when provided by campaign (backward-compat: absent -> None)
+        self.assertIsNone(row.get("candidate_regression_rate"))
+        self.assertIsNone(row.get("edit_regression_rate"))
+
+
+
+    def test_campaign_regression_rates_persisted(self):
+        # GREEN：候选级/编辑级双回归率随 campaign 一起落盘，供 P4 判别力使用
+        record = {
+            "id": "cand-r", "safe": True,
+            "change_verdict": {
+                "valid": True,
+                "edits": {
+                    "e1": {"edit_id": "e1", "kind": "tool", "files": ["a.py"],
+                           "verdict": "regression", "hits": [],
+                           "prediction_precision": 1.0,
+                           "predicted_fix": ["t1"], "predicted_regression": [],
+                           "regression_attribution": "attributed",
+                           "attributed_regressions": ["t9"],
+                           "shared_unanticipated_regressions": [],
+                           "unanticipated_regressions": ["t9"],
+                           "anticipated_regressions": []},
+                    "e2": {"edit_id": "e2", "kind": "prompt", "files": ["b.md"],
+                           "verdict": "effective_fix", "hits": ["t2"],
+                           "prediction_precision": 1.0,
+                           "predicted_fix": ["t2"], "predicted_regression": [],
+                           "regression_attribution": "none",
+                           "attributed_regressions": [],
+                           "shared_unanticipated_regressions": [],
+                           "unanticipated_regressions": ["t9"],
+                           "anticipated_regressions": []},
+                },
+                "campaign": {"prediction_precision": 1.0, "predicted_total": 2, "hit_total": 2,
+                             "candidate_regression_rate": 1.0, "edit_regression_rate": 0.5},
+            },
+        }
+        append_verdicts(self.state, "run-r", (record,))
+        row = read_verdicts(self.root)[0]
+        self.assertAlmostEqual(row["candidate_regression_rate"], 1.0)
+        self.assertAlmostEqual(row["edit_regression_rate"], 0.5)
+        e1 = next(e for e in row["edits"] if e["edit_id"] == "e1")
+        e2 = next(e for e in row["edits"] if e["edit_id"] == "e2")
+        self.assertEqual(e1["regression_attribution"], "attributed")
+        self.assertEqual(e1["attributed_regressions"], ["t9"])
+        self.assertEqual(e1["shared_unanticipated_regressions"], [])
+        self.assertEqual(e2["regression_attribution"], "none")
+
+
+    def test_eval_cost_latency_persisted(self):
+        # GREEN：core.py 实测的每例 cost/latency 汇总落盘，供成本层分析消费
+        record = {
+            "id": "cand-cost", "safe": True,
+            "evaluation": {
+                "score": 1.0, "passed": 2, "total": 2, "failures": [], "duration_s": 0.42,
+                "outcomes": [
+                    {"task_id": "t1", "passed": True, "score": 1.0, "cost": 0.10, "latency_s": 0.11},
+                    {"task_id": "t2", "passed": True, "score": 1.0, "cost": 0.20, "latency_s": 0.21},
+                ],
+            },
+            "change_verdict": {
+                "valid": True,
+                "edits": {"e1": {"edit_id": "e1", "kind": "tool", "files": ["a.py"],
+                                 "verdict": "effective_fix", "hits": ["t1"],
+                                 "prediction_precision": 1.0,
+                                 "predicted_fix": ["t1"], "predicted_regression": []}},
+                "campaign": {"prediction_precision": 1.0, "predicted_total": 1, "hit_total": 1},
+            },
+        }
+        append_verdicts(self.state, "run-cost", (record,))
+        row = read_verdicts(self.root)[0]
+        self.assertAlmostEqual(row["evaluation_cost"], 0.30)
+        self.assertAlmostEqual(row["evaluation_latency_s"], 0.32)
+        self.assertAlmostEqual(row["evaluation_duration_s"], 0.42)
+        self.assertEqual(row["evaluation_case_count"], 2)
+
+    def test_eval_cost_latency_missing_backward_compat(self):
+        # 守卫：旧记录没有 evaluation → None，不编造成本
+        append_verdicts(self.state, "run-old", (RECORD_FIX,))
+        row = read_verdicts(self.root)[0]
+        self.assertIsNone(row["evaluation_cost"])
+        self.assertIsNone(row["evaluation_latency_s"])
+        self.assertIsNone(row["evaluation_duration_s"])
+        self.assertIsNone(row["evaluation_case_count"])
 
     def test_malformed_recorded_as_invalid(self):
         # GREEN：fail-closed 的畸形 manifest 也要留痕（P4 要能看见被拦的次数）

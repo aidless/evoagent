@@ -38,7 +38,7 @@ def append_verdicts(state_dir: Path, run_id: str,
                 continue
             edits = []
             for edit_id, edit in (verdict.get("edits") or {}).items():
-                edits.append({
+                row_edit = {
                     "edit_id": edit.get("edit_id", edit_id),
                     "kind": edit.get("kind", ""),
                     "files": list(edit.get("files") or ()),
@@ -47,8 +47,42 @@ def append_verdicts(state_dir: Path, run_id: str,
                     "prediction_precision": edit.get("prediction_precision"),
                     "predicted_fix": list(edit.get("predicted_fix") or ()),
                     "predicted_regression": list(edit.get("predicted_regression") or ()),
-                })
+                }
+                # 归因细节（reconcile 可选输出）：兼容旧账本，缺失则不写伪值
+                for key in ("attributed_regressions", "shared_unanticipated_regressions",
+                            "regression_attribution", "unanticipated_regressions",
+                            "anticipated_regressions"):
+                    if key in edit:
+                        row_edit[key] = edit.get(key)
+                edits.append(row_edit)
             campaign = verdict.get("campaign") or {}
+            # core.evaluate 已把每例 cost/latency_s 实测进 outcomes；这里只做汇总落盘。
+            # 不改判据、不动阈值：这些字段供下游成本层分析按需消费，缺失写 None（旧账本兼容）。
+            evaluation = record.get("evaluation")
+            if evaluation is None:
+                eval_cost = eval_latency = eval_duration = eval_cases = None
+            else:
+                outcomes = evaluation.get("outcomes") or ()
+                eval_cost = round(sum(float(o.get("cost", 0.0)) for o in outcomes), 6)
+                eval_latency = round(sum(float(o.get("latency_s", 0.0)) for o in outcomes), 6)
+                eval_duration = evaluation.get("duration_s")
+                eval_cases = len(outcomes)
+            # LLM token 用量（批次级，来自 proposer 捕获的网关 usage）。
+            # token 不是钱：只落 *_tokens 原值 + batch_size，不做成本换算/摊薄。
+            # 旧账本候选无 proposal_usage -> 全 None（不编造）。
+            candidate = record.get("candidate") or {}
+            usage = candidate.get("proposal_usage") if isinstance(candidate, dict) else None
+            usage = usage if isinstance(usage, dict) else {}
+            proposal_model = usage.get("model")
+            fh_line_keys = {
+                "proposal_prompt_tokens": usage.get("prompt_tokens"),
+                "proposal_completion_tokens": usage.get("completion_tokens"),
+                "proposal_total_tokens": usage.get("total_tokens"),
+                "proposal_cached_tokens": usage.get("cached_tokens"),
+                "proposal_reasoning_tokens": usage.get("reasoning_tokens"),
+                "proposal_batch_size": usage.get("batch_size"),
+                "proposal_model": proposal_model,
+            }
             row = {
                 "run_id": run_id,
                 "candidate_id": record.get("id", ""),
@@ -58,8 +92,15 @@ def append_verdicts(state_dir: Path, run_id: str,
                 "predicted_total": campaign.get(
                     "predicted_total", campaign.get("total_predicted", 0)),
                 "hit_total": campaign.get("hit_total", campaign.get("total_hit", 0)),
+                "candidate_regression_rate": campaign.get("candidate_regression_rate"),
+                "edit_regression_rate": campaign.get("edit_regression_rate"),
+                "evaluation_cost": eval_cost,
+                "evaluation_latency_s": eval_latency,
+                "evaluation_duration_s": eval_duration,
+                "evaluation_case_count": eval_cases,
                 "edits": edits,
             }
+            row.update(fh_line_keys)
             fh.write(json.dumps(row, ensure_ascii=False) + "\n")
             written += 1
     return written

@@ -2,7 +2,7 @@
 
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)  [![CI](https://github.com/aidless/evoagent/actions/workflows/audit.yml/badge.svg)](https://github.com/aidless/evoagent/actions/workflows/audit.yml)
 
-Package **0.1.0** (`pyproject.toml`, `src/evoagent/__init__.py`). The audit workflow runs on Python 3.12 and executes `make check`.
+Package **0.1.0** (`pyproject.toml`, `src/evoagent/__init__.py`). The audit workflow runs on Python 3.12 and runs the same unit suite and toy trace as `make check`, with the pinned eval-meta checkout on the import path.
 
 ## Problem
 
@@ -81,3 +81,5 @@ tests/            unittest suite run by make check
 ```
 
 The shipped loop edits JSON configs. It does not rewrite its own Python.
+
+[Earlier technical notes and dated results](https://github.com/aidless/evoagent/blob/2dbbd40978cb05baccb4ba1c729e64133b6ce3d0/README.md)
