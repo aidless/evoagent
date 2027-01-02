@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "evoagent"
+name = "aidless-evoagent"
 version = "0.1.0"
 description = "Auditable, evaluation-gated self-improvement loop for agents"
 requires-python = ">=3.10"
@@ -21,8 +21,9 @@ dependencies = [
 # Heavy model backends. Kept out of the base install: torch alone is several GB and
 # nothing in the core loop needs it.
 models = [
-    "torch>=2.0",
-    "transformers>=5.20.2",
+    "torch>=2.14.1",
+    "transformers>=4.40,<5; python_version < '3.11'",
+    "transformers>=5.27.1,<6; python_version >= '3.11'",
     "accelerate>=0.30",
     "peft>=0.10",
 ]
